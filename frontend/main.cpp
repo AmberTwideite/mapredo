@@ -24,11 +24,15 @@
 #include <windows.h>
 #endif
 #include <cstring>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <getopt.h>
 #include <chrono>
 #include <iostream>
 #include <thread>
 #include <stdexcept>
-#include <tclap/CmdLine.h>
+#include <string>
 
 #include <mapredo/settings.h>
 #include <mapredo/engine.h>
@@ -180,16 +184,56 @@ static std::string get_default_workdir()
     return TMPDIR;
 }
 
+static void usage (const char* program)
+{
+    std::cout
+        << "Usage: " << program << " [options] plugin\n"
+        << "Map-reduce engine for small/medium data\n\n"
+        << "Options:\n"
+        << "  -s, --subdir DIR          Subdirectory to use\n"
+        << "  -d, --work-dir DIR        Working directory to use\n"
+        << "  -b, --buffer-size SIZE    Buffer size to use\n"
+        << "  -f, --max-open-files N    Maximum number of open files\n"
+        << "  -j, --threads N           Number of threads to use\n"
+        << "  -i, --input FILE          Input file (default: standard input)\n"
+        << "      --verbose             Verbose output\n"
+        << "      --no-compression      Disable compression\n"
+        << "      --keep-tmpfiles       Keep temporary files after completion\n"
+        << "      --map-only            Only perform the mapping stage\n"
+        << "      --reduce-only         Only perform the reduce stage\n"
+        << "      --sort                Sort keys in final output\n"
+        << "      --rsort               Reverse sort keys in final output\n"
+        << "  -h, --help                Show this help\n"
+        << "      --version             Show version\n";
+}
+
+static int parse_int (const char* value, const char* option)
+{
+    char* end = nullptr;
+    errno = 0;
+    long result = std::strtol (value, &end, 10);
+    if (errno || end == value || *end || result < INT_MIN || result > INT_MAX)
+        throw std::runtime_error (std::string("Invalid value for --") + option + ": " + value);
+    return static_cast<int> (result);
+}
+
 int
 main (int argc, char* argv[])
 {
     int64_t buffer_size;
-    const char* buffer_size_str = "2M";
+    std::string buffer_size_str = "2M";
     uint16_t parallel = std::thread::hardware_concurrency() + 1;
     int max_files = 20 * parallel;
     bool no_compression = false;
     bool verbose = false;
+    bool keep_tmpfiles = false;
+    bool map_only = false;
+    bool reduce_only = false;
+    bool sort = false;
+    bool reverse_sort = false;
     std::string subdir;
+    std::string work_dir = get_default_workdir();
+    std::string inputfile;
 
     settings& config (settings::instance());
 
@@ -208,119 +252,104 @@ main (int argc, char* argv[])
     env = getenv ("MAPREDO_VERBOSE");
     if (env) verbose = (env[0] != '0' && env[0] != 'f' && env[0] != 'F');
 
+    enum {
+        OPT_VERBOSE = 256,
+        OPT_NO_COMPRESSION,
+        OPT_KEEP_TMPFILES,
+        OPT_MAP_ONLY,
+        OPT_REDUCE_ONLY,
+        OPT_SORT,
+        OPT_RSORT,
+        OPT_VERSION
+    };
+
+    const option long_options[] = {
+        {"subdir", required_argument, nullptr, 's'},
+        {"work-dir", required_argument, nullptr, 'd'},
+        {"buffer-size", required_argument, nullptr, 'b'},
+        {"max-open-files", required_argument, nullptr, 'f'},
+        {"threads", required_argument, nullptr, 'j'},
+        {"input", required_argument, nullptr, 'i'},
+        {"verbose", no_argument, nullptr, OPT_VERBOSE},
+        {"no-compression", no_argument, nullptr, OPT_NO_COMPRESSION},
+        {"keep-tmpfiles", no_argument, nullptr, OPT_KEEP_TMPFILES},
+        {"map-only", no_argument, nullptr, OPT_MAP_ONLY},
+        {"reduce-only", no_argument, nullptr, OPT_REDUCE_ONLY},
+        {"sort", no_argument, nullptr, OPT_SORT},
+        {"rsort", no_argument, nullptr, OPT_RSORT},
+        {"help", no_argument, nullptr, 'h'},
+        {"version", no_argument, nullptr, OPT_VERSION},
+        {nullptr, 0, nullptr, 0}
+    };
+
     try
     {
-	TCLAP::CmdLine cmd ("mapredo: Map-reduce engine for small/medium data",
-			    ' ', PACKAGE_VERSION);
-	TCLAP::ValueArg<std::string> subdir_arg
-	    ("s", "subdir", "Subdirectory to use",
-	     false, "", "string", cmd);
-	TCLAP::ValueArg<std::string> work_dir
-	    ("d", "work-dir", "Working directory to use",
-	     false, get_default_workdir(), "string", cmd);
-	TCLAP::ValueArg<std::string> buffer_size_arg
-	    ("b", "buffer-size", "Buffer size to use",
-	     false, buffer_size_str, "size", cmd);
-	TCLAP::ValueArg<int> max_files_arg
-	    ("f", "max-open-files", "Maximum number of open files",
-	     false, max_files, "number", cmd);
-	TCLAP::ValueArg<int> threads_arg
-	    ("j", "threads", "Number of threads to use",
-	     false, parallel, "threads", cmd);
-	TCLAP::SwitchArg verbose_arg
-	    ("", "verbose", "Verbose output", cmd, verbose);
-	TCLAP::SwitchArg no_compression_arg
-	    ("", "no-compression", "Disable compression", cmd, no_compression);
-	TCLAP::SwitchArg keep_tmpfiles
-	    ("", "keep-tmpfiles", "Keep the temporary files after completion",
-	     cmd, false);
-	TCLAP::SwitchArg map_only
-	    ("", "map-only", "Only perform the mapping stage", cmd, false);
-	TCLAP::SwitchArg reduce_only
-	    ("", "reduce-only", "Only perform the reduce stage", cmd, false);
-	TCLAP::SwitchArg sort_arg
-	    ("", "sort", "Sort keys in final output", cmd, false);
-	TCLAP::SwitchArg reverse_sort_arg
-	    ("", "rsort", "Reverse sort keys in final output", cmd, false);
-	TCLAP::ValueArg<std::string> inputfile
-	    ("i", "input",
-	     "Input file to use, defaults to reading standard input",
-	     false, "", "string", cmd);
-	TCLAP::UnlabeledValueArg<std::string> plugin_path
-	    ("plugin", "Plugin file to use", true, "", "plugin file", cmd);
+        opterr = 0;
+        int option;
+        while ((option = getopt_long (argc, argv, "s:d:b:f:j:i:h", long_options, nullptr)) != -1)
+        {
+            switch (option)
+            {
+            case 's': subdir = optarg; break;
+            case 'd': work_dir = optarg; break;
+            case 'b': buffer_size_str = optarg; break;
+            case 'f': max_files = parse_int (optarg, "max-open-files"); break;
+            case 'j': parallel = static_cast<uint16_t> (parse_int (optarg, "threads")); break;
+            case 'i': inputfile = optarg; break;
+            case 'h': usage (argv[0]); return 0;
+            case OPT_VERBOSE: verbose = true; break;
+            case OPT_NO_COMPRESSION: no_compression = true; break;
+            case OPT_KEEP_TMPFILES: keep_tmpfiles = true; break;
+            case OPT_MAP_ONLY: map_only = true; break;
+            case OPT_REDUCE_ONLY: reduce_only = true; break;
+            case OPT_SORT: sort = true; break;
+            case OPT_RSORT: reverse_sort = true; break;
+            case OPT_VERSION:
+                std::cout << PACKAGE_VERSION << '\n';
+                return 0;
+            default:
+                usage (argv[0]);
+                throw std::runtime_error ("Unknown or incomplete command-line option");
+            }
+        }
 
-	cmd.parse (argc, argv);
-	subdir = subdir_arg.getValue();
-	buffer_size = config.parse_size (buffer_size_arg.getValue());
-	max_files = max_files_arg.getValue();
-	parallel = threads_arg.getValue();
+        if (optind >= argc)
+            throw std::runtime_error ("Missing plugin file");
+        if (optind + 1 != argc)
+            throw std::runtime_error (std::string("Unexpected argument: ") + argv[optind + 1]);
+        const std::string plugin_path = argv[optind];
 
-	if (!directory::exists(work_dir.getValue()))
-	{
-	    throw TCLAP::ArgException
-		("The working directory '" + work_dir.getValue()
-		 + "' does not exist",
-		 "work-dir");
-	}
-	if (max_files < 3)
-	{
-	    throw TCLAP::ArgException
-		("Can not work with less than 3 files", "max-open-files");
-	}
+        buffer_size = config.parse_size (buffer_size_str);
 
-	if (reduce_only.getValue() && map_only.getValue())
-	{
-	    throw TCLAP::ArgException
-		("Options --map-only and --reduce-only are mutually exclusive",
-		 "map-only");
-	}
-	if (sort_arg.getValue() && reverse_sort_arg.getValue())
-	{
-	    throw TCLAP::ArgException
-		("Options --sort and --rsort are mutually exclusive",
-		 "sort");
-	}
-	if (map_only.getValue() && subdir.empty())
-	{
-	    throw TCLAP::ArgException
-		("Option --map-only cannot be used without --subdir",
-		 "map-only");
-	}
-	if (reduce_only.getValue() && subdir.empty())
-	{
-	    throw TCLAP::ArgException
-		("Option --reduce-only cannot be used without --subdir",
-		 "reduce-only");
-	}
+        if (!directory::exists (work_dir))
+            throw std::runtime_error ("The working directory '" + work_dir + "' does not exist");
+        if (max_files < 3)
+            throw std::runtime_error ("Can not work with less than 3 files");
+        if (reduce_only && map_only)
+            throw std::runtime_error ("Options --map-only and --reduce-only are mutually exclusive");
+        if (sort && reverse_sort)
+            throw std::runtime_error ("Options --sort and --rsort are mutually exclusive");
+        if (map_only && subdir.empty())
+            throw std::runtime_error ("Option --map-only cannot be used without --subdir");
+        if (reduce_only && subdir.empty())
+            throw std::runtime_error ("Option --reduce-only cannot be used without --subdir");
 
-        if (verbose_arg.getValue()) config.set_verbose();
-	if (!no_compression_arg.getValue()) config.set_compressed();
-	if (keep_tmpfiles.getValue()) config.set_keep_tmpfiles();
-	if (sort_arg.getValue()) config.set_sort_output();
-	if (reverse_sort_arg.getValue()) config.set_reverse_sort();
+        if (verbose) config.set_verbose();
+        if (!no_compression) config.set_compressed();
+        if (keep_tmpfiles) config.set_keep_tmpfiles();
+        if (sort) config.set_sort_output();
+        if (reverse_sort) config.set_reverse_sort();
 
-	if (reduce_only.getValue())
-	{
-	    reduce (plugin_path.getValue(), work_dir.getValue(), subdir,
-		    verbose_arg.getValue(), parallel, max_files);
-	}
-	else
-	{
-	    run (plugin_path.getValue(), inputfile.getValue(),
-		 work_dir.getValue(), subdir, verbose_arg.getValue(),
-		 buffer_size, parallel, max_files, map_only.getValue());
-	}
-    }
-    catch (const TCLAP::ArgException& e)
-    {
-	std::cerr << "error: " << e.error() << " for " << e.argId()
-		  << std::endl;
-	return 1;
+        if (reduce_only)
+            reduce (plugin_path, work_dir, subdir, verbose, parallel, max_files);
+        else
+            run (plugin_path, inputfile, work_dir, subdir, verbose,
+                 buffer_size, parallel, max_files, map_only);
     }
     catch (const std::exception& e)
     {
-	std::cerr << e.what() << std::endl;
-	return 1;
+        std::cerr << "error: " << e.what() << '\n';
+        return 1;
     }
 
     return 0;

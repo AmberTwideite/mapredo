@@ -27,7 +27,7 @@ Some of the current limitations are:
     * GTest
     * Doxygen
     * Snappy
-    * Tclap
+    * getopt_long (provided by the platform C library)
 
 ### Installation (linux)
 
