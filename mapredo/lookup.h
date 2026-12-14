@@ -18,6 +18,7 @@
 #define _HEXTREME_MAPREDO_LOOKUP_H
 
 #include <algorithm>
+#include <cstdint>
 
 /**
  * Class used in an array to enable sorting of data.

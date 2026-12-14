@@ -19,10 +19,18 @@
 
 #include "buffer_trader.h"
 
-static const char* snames[] =
+const char*
+buffer_trader::state_name(const buffer_trader::state status)
 {
-    "INITIAL", "WORKING", "FILLED", "FINISHED"
-};
+    switch (status)
+    {
+    case buffer_trader::INITIAL:  return "INITIAL";
+    case buffer_trader::WORKING:  return "WORKING";
+    case buffer_trader::FILLED:   return "FILLED";
+    case buffer_trader::FINISHED: return "FINISHED";
+    default:                      return "UNKNOWN";
+    }
+}
 
 buffer_trader::buffer_trader (const size_t buffer_size,
 			      const size_t num_consumers) :
@@ -79,7 +87,7 @@ buffer_trader::producer_swap (input_buffer* buffer)
 	    else if (status != FILLED && status != WORKING)
 	    {
 		std::ostringstream stream;
-		stream << "Invalid state " << snames[status]
+		stream << "Invalid state " << state_name(status)
 		       << " in buffer_trader::producer_swap()";
 		throw std::runtime_error (stream.str());
 	    }
@@ -99,7 +107,7 @@ buffer_trader::producer_swap (input_buffer* buffer)
 	case INITIAL:
 	{
 	    std::ostringstream stream;
-	    stream << "Invalid state " << snames[status]
+	    stream << "Invalid state " << state_name(status)
 		   << " in buffer_trader::consumer_get()";
 	    throw std::runtime_error (stream.str());
 	}
@@ -156,7 +164,7 @@ buffer_trader::consumer_get (const size_t id)
     default:
     {
 	std::ostringstream stream;
-	stream << "Invalid state " << snames[status]
+	stream << "Invalid state " << state_name(status)
 	       << " in buffer_trader::consumer_get()";
 	throw std::runtime_error (stream.str());
     }
@@ -192,7 +200,7 @@ buffer_trader::consumer_swap (input_buffer* buffer, const size_t id)
     default:
     {
 	std::ostringstream stream;
-	stream << "Invalid state " << snames[status]
+	stream << "Invalid state " << state_name(status)
 	       << " in buffer_trader::consumer_get()";
 	throw std::runtime_error (stream.str());
     }

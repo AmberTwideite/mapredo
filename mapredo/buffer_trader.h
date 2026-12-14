@@ -127,6 +127,8 @@ private:
 	FINISHED // no more input
     };
 
+    const char* state_name(const buffer_trader::state status);
+
     const size_t _buffer_size;
     const size_t _num_consumers;
     std::list<input_buffer> _all_buffers;

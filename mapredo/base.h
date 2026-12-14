@@ -17,6 +17,8 @@
 #ifndef _HEXTREME_MAPREDO_BASE_H
 #define _HEXTREME_MAPREDO_BASE_H
 
+#include <cstdint>
+
 #include "mcollector.h"
 #include "configuration.h"
 
