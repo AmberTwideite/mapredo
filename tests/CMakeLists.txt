@@ -2,9 +2,12 @@
 add_executable(unittests
   buffer_trader.cpp
   data_reader.cpp
+  file_merger.cpp
   plugin.cpp
   test.cpp
   ../mapredo/directory.cpp
+  ../mapredo/file_merger.cpp
+  ../mapredo/settings.cpp
   ../mapredo/buffer_trader.cpp
   ../mapredo/errno_message.cpp)
 
