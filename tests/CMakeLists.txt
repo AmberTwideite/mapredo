@@ -1,9 +1,11 @@
 
 add_executable(unittests
+  sorter_buffer.cpp
   buffer_trader.cpp
   data_reader.cpp
   plugin.cpp
   test.cpp
+  ../mapredo/sorter_buffer.cpp
   ../mapredo/directory.cpp
   ../mapredo/buffer_trader.cpp
   ../mapredo/errno_message.cpp)
